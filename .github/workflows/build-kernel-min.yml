@@ -185,14 +185,16 @@ jobs:
           echo "$LLVM_PREFIX/bin" >> "$GITHUB_PATH"
           ls -l "$LLVM_PREFIX/bin" | grep -E 'ld\.lld|ld64\.lld|clang$|lld' || true
           # build-adreno740-accelerator.py (and possibly other archive recipes) hardcode
-          # /opt/homebrew/opt/llvm/bin/llvm-objcopy, which only exists when the unsuffixed
+          # <brew-prefix>/opt/llvm/bin/llvm-objcopy, which only exists when the unsuffixed
           # `llvm` formula is installed. The runner image ships llvm@20 only, so link the
           # generic opt path to it (run 52924976404 died on exactly this at the link step).
-          if [ ! -e /opt/homebrew/opt/llvm ] && [ -d /opt/homebrew/opt/llvm@20 ]; then
-            ln -s /opt/homebrew/opt/llvm@20 /opt/homebrew/opt/llvm
-            echo "=== linked /opt/homebrew/opt/llvm -> llvm@20 ==="
+          # Use brew --prefix: arm64 runners use /opt/homebrew, intel ones /usr/local.
+          BREW_PREFIX="$(brew --prefix)"
+          if [ ! -e "$BREW_PREFIX/opt/llvm" ] && [ -d "$BREW_PREFIX/opt/llvm@20" ]; then
+            ln -s "$BREW_PREFIX/opt/llvm@20" "$BREW_PREFIX/opt/llvm"
+            echo "=== linked $BREW_PREFIX/opt/llvm -> llvm@20 ==="
           fi
-          ls -l /opt/homebrew/opt/llvm/bin/llvm-objcopy || true
+          ls -l "$BREW_PREFIX/opt/llvm/bin/llvm-objcopy" || true
           if [ -x "$LLVM_PREFIX/bin/ld64.lld" ] || [ -x "$LLVM_PREFIX/bin/ld.lld" ]; then
             echo "=== lld supplied by the preinstalled llvm (no brew lld needed) ==="
           else
