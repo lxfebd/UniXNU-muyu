@@ -569,11 +569,13 @@ BUILDID_STRING = "uke-research"
 # the optional trust cache and Data seed. The loader (DarwinBoot) is part of the firmware volume.
 [payload]
 volume = "MUYUESP"
-size_mib = 48
+size_mib = 160
 timeout = 5
-# A prelinked macOS kernel is a kernel collection (~130 MiB uncompressed); LZMA_ALONE takes it to
-# ~23 MiB so the full payload fits easily in a 48 MiB RAM-only fastboot boot image.
-compress_kernel = true
+# DARWINBOOT-NO-LZMA (muyu M4 UEFI FD, darwinboot 5243c68): the boot shim's DarwinBoot reads
+# the plain Payloads/kernel.macho directly and has no .lzma loader (12-30 T-006: FAT with only
+# kernel.macho.lzma -> "returned: Not Found" on the menu). The prelinked macOS kernel is
+# 141,230,080 B (~135 MiB), so the FAT volume must carry it uncompressed: 160 MiB.
+compress_kernel = false
 loader = "firmware"
 title = "macOS 27.3 (26C5035r) - Xiaomi Pad 7 Pro (muyu)"
 # The firmware's Tools menu: without it the payload carries no Tools entry and the Advanced Logger QR
