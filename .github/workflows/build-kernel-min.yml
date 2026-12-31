@@ -159,26 +159,41 @@ jobs:
 
       - name: Install the host tools (with retry)
         env:
-          # Fast bottles/API from the TUNA mirror (GitHub runners pulling ghcr.io for the
-          # multi-GB llvm bottle stall: the 2026-12-31 run 52904355229 sat in this step
-          # for >110 min). Fall back to the default upstream when a formula is missing.
+          # The runner image already ships Homebrew llvm@20 (clang 21) + Ninja + CMake; only the
+          # small tools are missing. Installing the multi-GB llvm bottle from ghcr.io stalled run
+          # 52904355229 in this step for >110 minutes, so reuse the preinstalled llvm and install
+          # the remaining tools one by one (TUNA bottle mirror first, default upstream fallback).
           HOMEBREW_API_DOMAIN: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api
           HOMEBREW_BOTTLE_DOMAIN: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles
         run: |
           set -x
           brew --version
-          for pkg in cmake ninja unifdef llvm lld mtools dtc gpatch; do
+          LLVM_PREFIX=""
+          for cand in "$(brew --prefix llvm@20 2>/dev/null || true)" "$(brew --prefix llvm 2>/dev/null || true)"; do
+            if [ -n "$cand" ] && [ -x "$cand/bin/clang" ]; then LLVM_PREFIX="$cand"; break; fi
+          done
+          if [ -z "$LLVM_PREFIX" ]; then
+            echo "=== no preinstalled llvm; brew install llvm ==="
+            brew install llvm
+            LLVM_PREFIX="$(brew --prefix llvm)"
+          fi
+          echo "=== using llvm at $LLVM_PREFIX ==="
+          echo "$LLVM_PREFIX/bin" >> "$GITHUB_PATH"
+          for pkg in unifdef lld mtools dtc gpatch; do
             echo "=== installing $pkg ==="
-            if ! brew install "$pkg"; then
+            if brew install "$pkg"; then :; else
               echo "::warning::$pkg failed on mirror; retrying with default upstream"
               HOMEBREW_API_DOMAIN= HOMEBREW_BOTTLE_DOMAIN= brew install "$pkg" || exit 1
             fi
             echo "=== $pkg OK ==="
           done
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix gpatch)/bin" >> "$GITHUB_PATH"
+          # lld/unifdef/gpatch formulae drop symlinks into $(brew --prefix)/bin; the explicit
+          # /opt/homebrew/opt/<formula>/bin fallback is only added when the dir exists.
+          for p in lld unifdef gpatch; do
+            d="$(brew --prefix "$p" 2>/dev/null || true)/bin"
+            [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
+          done
+          true
 
       - name: Cache Ath12kWifi locked Linux/FreeBSD/supplicant sources
         uses: actions/cache@v4
