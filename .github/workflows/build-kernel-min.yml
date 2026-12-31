@@ -158,63 +158,18 @@ jobs:
           git -C UniXNU/kits/XnuPrelink rev-parse HEAD 2>/dev/null || echo 'kits/XnuPrelink not initialised yet'
 
       - name: Install the host tools (with retry)
-        env:
-          # The runner image already ships Homebrew llvm@20 (clang 21, which also carries
-          # ld.lld/ld64.lld) + Ninja + CMake; only the small tools are missing.
-          #
-          # What actually stalled the 2026-12-31 intel runs (fast-log evidence from job 52920395705):
-          #   unifdef poured OK in ~6 min, then `brew install lld` on the Intel runner has NO
-          #   bottle and pulls python@3.15 + ca-certificates + sqlite as source builds -> hours.
-          # So: never brew-install lld/llvm here. Use the llvm@20 prefix's lld when present, and
-          # brew-install only the tiny leaf formulae (unifdef, mtools, dtc, gpatch) one by one.
-          HOMEBREW_API_DOMAIN: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api
-          HOMEBREW_BOTTLE_DOMAIN: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles
         run: |
           set -x
-          brew --version
-          LLVM_PREFIX=""
-          for cand in "$(brew --prefix llvm@20 2>/dev/null || true)" "$(brew --prefix llvm 2>/dev/null || true)"; do
-            if [ -n "$cand" ] && [ -x "$cand/bin/clang" ]; then LLVM_PREFIX="$cand"; break; fi
+          for attempt in 1 2 3; do
+            if brew install cmake ninja unifdef llvm lld mtools dtc gpatch; then break; fi
+            echo "::warning::brew install attempt $attempt failed; refreshing and retrying"
+            brew update --quiet || true
+            sleep $((attempt * 10))
           done
-          if [ -z "$LLVM_PREFIX" ]; then
-            echo "=== no preinstalled llvm; brew install llvm ==="
-            brew install llvm
-            LLVM_PREFIX="$(brew --prefix llvm)"
-          fi
-          echo "=== using llvm at $LLVM_PREFIX ==="
-          echo "$LLVM_PREFIX/bin" >> "$GITHUB_PATH"
-          ls -l "$LLVM_PREFIX/bin" | grep -E 'ld\.lld|ld64\.lld|clang$|lld' || true
-          # build-adreno740-accelerator.py (and possibly other archive recipes) hardcode
-          # <brew-prefix>/opt/llvm/bin/llvm-objcopy, which only exists when the unsuffixed
-          # `llvm` formula is installed. The runner image ships llvm@20 only, so link the
-          # generic opt path to it (run 52924976404 died on exactly this at the link step).
-          # Use brew --prefix: arm64 runners use /opt/homebrew, intel ones /usr/local.
-          BREW_PREFIX="$(brew --prefix)"
-          if [ ! -e "$BREW_PREFIX/opt/llvm" ] && [ -d "$BREW_PREFIX/opt/llvm@20" ]; then
-            ln -s "$BREW_PREFIX/opt/llvm@20" "$BREW_PREFIX/opt/llvm"
-            echo "=== linked $BREW_PREFIX/opt/llvm -> llvm@20 ==="
-          fi
-          ls -l "$BREW_PREFIX/opt/llvm/bin/llvm-objcopy" || true
-          if [ -x "$LLVM_PREFIX/bin/ld64.lld" ] || [ -x "$LLVM_PREFIX/bin/ld.lld" ]; then
-            echo "=== lld supplied by the preinstalled llvm (no brew lld needed) ==="
-          else
-            echo "::warning::no lld in $LLVM_PREFIX/bin; installing lld --ignore-dependencies (avoids python source build)"
-            brew install --ignore-dependencies lld || exit 1
-            d="$(brew --prefix lld)/bin"; [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
-          fi
-          for pkg in unifdef mtools dtc gpatch; do
-            echo "=== installing $pkg ==="
-            if brew install "$pkg"; then :; else
-              echo "::warning::$pkg failed on mirror; retrying with default upstream"
-              HOMEBREW_API_DOMAIN= HOMEBREW_BOTTLE_DOMAIN= brew install "$pkg" || exit 1
-            fi
-            echo "=== $pkg OK ==="
-          done
-          for p in unifdef mtools dtc gpatch; do
-            d="$(brew --prefix "$p" 2>/dev/null || true)/bin"
-            [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
-          done
-          true
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix gpatch)/bin" >> "$GITHUB_PATH"
 
       - name: Cache Ath12kWifi locked Linux/FreeBSD/supplicant sources
         uses: actions/cache@v4
