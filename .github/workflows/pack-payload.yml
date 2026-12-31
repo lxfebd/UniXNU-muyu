@@ -92,7 +92,11 @@ jobs:
           cp "$OUT/logs/"* ../payload-out/ 2>/dev/null || true
           MTOOLS_SKIP_CHECK=1 mcopy -i "$OUT/payload/payload.img" ::/EFI/UniXNU/unixnu.toml ../payload-out/
           MTOOLS_SKIP_CHECK=1 mcopy -i "$OUT/payload/payload.img" ::/EFI/UniXNU/Payloads/kernel.macho.adt ../payload-out/
-          MTOOLS_SKIP_CHECK=1 mcopy -i "$OUT/payload/payload.img" ::/EFI/UniXNU/Payloads/kernel.macho.lzma ../payload-out/
+          # compress_kernel=false (muyu 8GB, board.toml 2026-12-31): only the plain kernel.macho
+          # exists. The M4 DarwinBoot (5243c68) has no lzma loader, so keep the original raw file;
+          # the two mcopy calls are tolerant so either payload shape packs.
+          MTOOLS_SKIP_CHECK=1 mcopy -i "$OUT/payload/payload.img" ::/EFI/UniXNU/Payloads/kernel.macho.lzma ../payload-out/ 2>/dev/null || true
+          MTOOLS_SKIP_CHECK=1 mcopy -i "$OUT/payload/payload.img" ::/EFI/UniXNU/Payloads/kernel.macho ../payload-out/ 2>/dev/null || true
           MTOOLS_SKIP_CHECK=1 mdir -i "$OUT/payload/payload.img" ::/EFI/UniXNU/Payloads/
           echo "=== unixnu.toml ==="
           cat ../payload-out/unixnu.toml
