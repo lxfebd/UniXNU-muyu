@@ -159,10 +159,14 @@ jobs:
 
       - name: Install the host tools (with retry)
         env:
-          # The runner image already ships Homebrew llvm@20 (clang 21) + Ninja + CMake; only the
-          # small tools are missing. Installing the multi-GB llvm bottle from ghcr.io stalled run
-          # 52904355229 in this step for >110 minutes, so reuse the preinstalled llvm and install
-          # the remaining tools one by one (TUNA bottle mirror first, default upstream fallback).
+          # The runner image already ships Homebrew llvm@20 (clang 21, which also carries
+          # ld.lld/ld64.lld) + Ninja + CMake; only the small tools are missing.
+          #
+          # What actually stalled the 2026-12-31 intel runs (fast-log evidence from job 52920395705):
+          #   unifdef poured OK in ~6 min, then `brew install lld` on the Intel runner has NO
+          #   bottle and pulls python@3.15 + ca-certificates + sqlite as source builds -> hours.
+          # So: never brew-install lld/llvm here. Use the llvm@20 prefix's lld when present, and
+          # brew-install only the tiny leaf formulae (unifdef, mtools, dtc, gpatch) one by one.
           HOMEBREW_API_DOMAIN: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api
           HOMEBREW_BOTTLE_DOMAIN: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles
         run: |
@@ -179,7 +183,15 @@ jobs:
           fi
           echo "=== using llvm at $LLVM_PREFIX ==="
           echo "$LLVM_PREFIX/bin" >> "$GITHUB_PATH"
-          for pkg in unifdef lld mtools dtc gpatch; do
+          ls -l "$LLVM_PREFIX/bin" | grep -E 'ld\.lld|ld64\.lld|clang$|lld' || true
+          if [ -x "$LLVM_PREFIX/bin/ld64.lld" ] || [ -x "$LLVM_PREFIX/bin/ld.lld" ]; then
+            echo "=== lld supplied by the preinstalled llvm (no brew lld needed) ==="
+          else
+            echo "::warning::no lld in $LLVM_PREFIX/bin; installing lld --ignore-dependencies (avoids python source build)"
+            brew install --ignore-dependencies lld || exit 1
+            d="$(brew --prefix lld)/bin"; [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
+          fi
+          for pkg in unifdef mtools dtc gpatch; do
             echo "=== installing $pkg ==="
             if brew install "$pkg"; then :; else
               echo "::warning::$pkg failed on mirror; retrying with default upstream"
@@ -187,9 +199,7 @@ jobs:
             fi
             echo "=== $pkg OK ==="
           done
-          # lld/unifdef/gpatch formulae drop symlinks into $(brew --prefix)/bin; the explicit
-          # /opt/homebrew/opt/<formula>/bin fallback is only added when the dir exists.
-          for p in lld unifdef gpatch; do
+          for p in unifdef mtools dtc gpatch; do
             d="$(brew --prefix "$p" 2>/dev/null || true)/bin"
             [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
           done
