@@ -158,13 +158,22 @@ jobs:
           git -C UniXNU/kits/XnuPrelink rev-parse HEAD 2>/dev/null || echo 'kits/XnuPrelink not initialised yet'
 
       - name: Install the host tools (with retry)
+        env:
+          # Fast bottles/API from the TUNA mirror (GitHub runners pulling ghcr.io for the
+          # multi-GB llvm bottle stall: the 2026-12-31 run 52904355229 sat in this step
+          # for >110 min). Fall back to the default upstream when a formula is missing.
+          HOMEBREW_API_DOMAIN: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api
+          HOMEBREW_BOTTLE_DOMAIN: https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles
         run: |
           set -x
-          for attempt in 1 2 3; do
-            if brew install cmake ninja unifdef llvm lld mtools dtc gpatch; then break; fi
-            echo "::warning::brew install attempt $attempt failed; refreshing and retrying"
-            brew update --quiet || true
-            sleep $((attempt * 10))
+          brew --version
+          for pkg in cmake ninja unifdef llvm lld mtools dtc gpatch; do
+            echo "=== installing $pkg ==="
+            if ! brew install "$pkg"; then
+              echo "::warning::$pkg failed on mirror; retrying with default upstream"
+              HOMEBREW_API_DOMAIN= HOMEBREW_BOTTLE_DOMAIN= brew install "$pkg" || exit 1
+            fi
+            echo "=== $pkg OK ==="
           done
           echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
