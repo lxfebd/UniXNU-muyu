@@ -652,12 +652,28 @@ kernel_args = [
   "data-persist=0",
   "log=0",
   "sheng-log=0",
-  "uke-wifi=0",
-  "bluetooth=0",
-  "usb=0",
-  "touch=0",
-  "keyboard=0",
-  "adsp=0",
+  # --- UnifiedXNU ecosystem stabilization tokens (2026-12-31 T-045) -----------------------------
+  # Borrowed from the hardware-verified uke macOS 27.3 (26C5035r) board (TongHuaQWQ/macOS-ForUke
+  # exp16k-r11, 13-item verified) where they only set a switch whose default would otherwise
+  # hard-code an Apple PMU/NAND layout this SoC does not have. Every token below is in the
+  # 8GB muyu kernel's own boot-arg table (verified by scanning kernel.macho, NOT guessed):
+  #   -disable_aslr          kills the slide; XNU otherwise waits on an offset this prelink does not use
+  #   native-ufs-diagnostics=1  prints the UFS probe breadcrumbs (no write)
+  #   offline-key-events=1   HID/button key events from the offline input driver
+  #   -apfs_shared_datavolume  keeps APFS from insisting on a per-volume Data role
+  #   (NOT added because the 8GB muyu kernel's table does not contain them:
+  #    native-ufs-smmu-takeover / native-ufs-allow-unverified / sheng-vsync / edge-prime-cpu /
+  #    ml-timeout-lock-panic-scale — that tree only carries the uke-era equivalents: use_contiguous_hint=0,
+  #    armcpu-edge=1, smp=1; the boot-arg parser would just ignore unknown names, but every token
+  #    costs 1000-byte budget, so only real ones travel.)
+  # Already present: aks=1 aks-sls=3 no-lc=1 cs-lazy=1 pmgr=2 disable-watchdogd=1 timebase-hz=24000000
+  #   kt_fixed_zones=120 offline-legacy-* (10) fb-bgra=1 fb-half=2 vsync=120 ethernet=1 buttons=1
+  #   backlight=1 suppress=mute (via backlight) smp=1 armcpu-spi-ipi=1 armcpu-edge=1
+  #   native-source-storage=0 native-ufs-root=0 data-persist=0 log=0 sheng-log=0 (ZERO-UFS-WRITE)
+  "-disable_aslr",
+  "native-ufs-diagnostics=1",
+  "offline-key-events=1",
+  "-apfs_shared_datavolume",
 ]
 # macOS 27.3 (26C5035r) signed-text fixup (from UniXNU-sheng/board.toml): QuartzCore's
 # IOMFBDisplay::framebuffer_pixel_format keeps 8-bit BGRA instead of half-float under vmm-present.
@@ -698,7 +714,7 @@ owned_memory_outside_reserved = [
   "0xd0000000:0x00010000",   # UkeAudioProbe fixed ADSP DMA buffer
   "0xe5400000:0x01040000",   # Display Reserved (splash_region) tail
 ]
-owned_memory_excluded_ranges = 16     # DarwinBoot fills this with the within-window reserved ranges (high-bank holes, pram window, boot stamps).
+owned_memory_excluded_ranges = 64     # DarwinBoot fills this with the within-window reserved ranges (high-bank holes, pram window, boot stamps; 64 slots, matching uke 8GB verified board; was 16)
 loader_inputs = true                  # DarwinBoot fills darwinboot-loader-inputs so outside-bs=1 safely excludes the payload disk.
                                       # Enabled after the uke_mark panic fix: the merged DarwinBoot only reserves the window head and
                                       # relies on this table; without it XNU can allocate over the pram/mark/payload windows and freeze
@@ -835,6 +851,10 @@ apfs-preboot-uuid = "84581E99-85BE-4957-AC53-2947E887B3E4"
 
 [adt.chosen.bytes]
 mac-address-wifi0 = "020000756750"
+# uke macOS 27.3 (T-045, 2026-12-31): KeyStoreProbe.cpp reads /chosen/syscfg-v2-data (the property
+# an Apple syscfg region would provide). The 8GB uke reference carries 24 bytes of 0xff; without it
+# the probe's copyProperty returns null and aks/keystore bring-up falls back to the placeholder path.
+syscfg-v2-data = "ffffffffffffffffffffffffffffffffffffffffffffffff"
 # The boot nonce itself. On Apple silicon iBoot writes it into /chosen and Image4 reads it back through
 # the magazine path; nothing on this board produces one, so the slot read fails for every magazine.
 boot-nonce = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
